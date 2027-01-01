@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.0 - 2027-01-01 (Hindi accuracy needs tuning)
+- Voice client: push-to-talk, continuous mode, English/Hindi STT and TTS, voice settings, key interrupt
+
 ## 0.2.0 - 2027-01-01
 - system_engine crate (CPU, RAM) and PyO3 bridge draevik_native
 - Typed wrapper, Rust and Python tests, benchmark

@@ -3,3 +3,7 @@ uvicorn
 pydantic-settings
 httpx
 pytest
+faster-whisper
+sounddevice
+edge-tts
+av<19
