@@ -1,0 +1,81 @@
+from collections import OrderedDict
+from contextlib import asynccontextmanager
+from uuid import uuid4
+
+import httpx
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .ai.personality import SYSTEM_PROMPT
+from .ai.provider import AIProvider, OpenAICompatibleProvider, ProviderError
+from .config import get_settings
+from .core.logging import setup_logging
+
+VERSION = "0.1.0"
+MAX_SESSIONS = 100
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    setup_logging(settings.log_level)
+    async with httpx.AsyncClient() as client:
+        app.state.provider = OpenAICompatibleProvider(settings, client)
+        app.state.sessions = OrderedDict()
+        yield
+
+
+app = FastAPI(title="DRAEVIK", version=VERSION, lifespan=lifespan)
+# Local only: rejects foreign Host headers (DNS rebinding).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=8000)
+    session_id: str | None = Field(None, max_length=64)
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    session_id: str
+    model: str
+    total_tokens: int
+
+
+def get_provider(request: Request) -> AIProvider:
+    return request.app.state.provider
+
+
+@app.exception_handler(ProviderError)
+async def provider_error(_: Request, exc: ProviderError):
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
+
+@app.get("/health")
+async def health():
+    s = get_settings()
+    configured = bool(s.openai_api_key.get_secret_value() and s.openai_model)
+    return {"status": "ok", "version": VERSION, "ai_configured": configured}
+
+
+@app.post("/chat", response_model=ChatResponse)
+async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depends(get_provider)):
+    sessions: OrderedDict = request.app.state.sessions
+    session_id = body.session_id or uuid4().hex
+    history = sessions.get(session_id, [])
+    user = {"role": "user", "content": body.message}
+    reply = await provider.complete(
+        [{"role": "system", "content": SYSTEM_PROMPT}, *history, user]
+    )
+    # Saved only after success, so failed calls leave no half turns.
+    keep = get_settings().history_messages
+    turns = [*history, user, {"role": "assistant", "content": reply.text}]
+    sessions[session_id] = turns[-keep:] if keep else []
+    sessions.move_to_end(session_id)
+    if len(sessions) > MAX_SESSIONS:
+        sessions.popitem(last=False)
+    return ChatResponse(
+        reply=reply.text, session_id=session_id, model=reply.model, total_tokens=reply.total_tokens
+    )
