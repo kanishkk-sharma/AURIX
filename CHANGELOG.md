@@ -16,3 +16,6 @@
 ## 0.4.0 - 2027-01-01
 - Wake phrases via local Whisper, states, microphone mute
 - Pending: custom openWakeWord 'Hey DRAEVIK' model (openWakeWord path untested)
+
+## 0.5.0 - 2027-01-01
+- Approved Windows actions with keyboard confirmation, logging and emergency stop

@@ -106,7 +106,7 @@ async def confirm(body: ConfirmRequest, request: Request):
         result = await asyncio.to_thread(registry.execute, *action)
     history = request.app.state.sessions.get(body.session_id)
     if history is not None:
-        history.append({"role": "assistant", "content": f"Action result: {result}"})
+        history.append({"role": "assistant", "content": f"Action result: {result.splitlines()[0]}"})
     return {"result": result}
 
 

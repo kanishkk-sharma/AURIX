@@ -2,6 +2,9 @@
 import json
 import logging
 import os
+import re
+import subprocess
+import time
 import webbrowser
 from datetime import datetime
 from pathlib import Path
@@ -65,7 +68,7 @@ def take_screenshot(_: NoArgs) -> str:
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{datetime.now():%Y%m%d-%H%M%S}.png"
     ImageGrab.grab(all_screens=True).save(path)
-    return f"Screenshot saved to {path}"
+    return f"Screenshot saved\n{path}"
 
 
 def system_status(_: NoArgs) -> str:
@@ -76,7 +79,82 @@ def system_status(_: NoArgs) -> str:
     return f"CPU {s.cpu_percent:.0f}%, RAM {s.used_bytes / gb:.1f} of {s.total_bytes / gb:.1f} GB used"
 
 
+CLOSABLE = {"notepad": "notepad.exe", "calculator": "CalculatorApp.exe",
+            "paint": "mspaint.exe", "chrome": "chrome.exe", "edge": "msedge.exe"}
+SCRIPTS = Path(__file__).resolve().parents[3] / "approved_scripts"
+RESERVED = {"con", "prn", "aux", "nul", *(f"{p}{i}" for p in ("com", "lpt") for i in range(1, 10))}
+
+
+class CloseArgs(Args):
+    name: Literal["notepad", "calculator", "paint", "chrome", "edge"]
+
+
+class FindArgs(Args):
+    text: str = Field(min_length=2, max_length=60, description="Part of the file name")
+
+
+class FolderArgs(Args):
+    parent: Literal["documents", "downloads"]
+    name: str = Field(min_length=1, max_length=60)
+
+
+class ScriptArgs(Args):
+    name: str = Field(pattern=r"^[A-Za-z0-9_-]{1,40}$", description="Script name without extension")
+
+
+def roots() -> dict:
+    home = Path.home()
+    cloud = home / "OneDrive" / "Documents"
+    return {"documents": cloud if cloud.is_dir() else home / "Documents",
+            "downloads": home / "Downloads"}
+
+
+def close_app(a: CloseArgs) -> str:
+    # No /F: the app is asked to close, so it can still protect unsaved work.
+    done = subprocess.run(["taskkill", "/IM", CLOSABLE[a.name]], capture_output=True, timeout=10)
+    if done.returncode:
+        return f"Failed: {a.name} is not running or did not accept the request"
+    return f"Asked {a.name} to close"
+
+
+def find_files(a: FindArgs) -> str:
+    wanted, found, deadline = a.text.casefold(), [], time.monotonic() + 5
+    for root in roots().values():
+        for folder, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            found += [os.path.join(folder, f) for f in files if wanted in f.casefold()]
+            if len(found) >= 10 or time.monotonic() > deadline:
+                break
+    return "\n".join([f"Found {len(found[:10])} files", *found[:10]])
+
+
+def create_folder(a: FolderArgs) -> str:
+    name = a.name.strip()
+    if (not name or name.endswith(".") or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
+            or name.split(".")[0].lower() in RESERVED):
+        raise ValueError("That folder name is not allowed")
+    path = roots()[a.parent] / name
+    if path.exists():
+        raise ValueError("It already exists")
+    path.mkdir()
+    return f"Folder created\n{path}"
+
+
+def run_script(a: ScriptArgs) -> str:
+    path = SCRIPTS / f"{a.name}.ps1"
+    if not path.is_file():
+        raise ValueError("No approved script has that name")
+    done = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(path)],
+        capture_output=True, text=True, errors="replace", timeout=60)
+    return f"Script finished with exit code {done.returncode}\n{done.stdout[-1000:]}"
+
+
 TOOLS = {
+    "close_app": (CloseArgs, close_app, "Close an approved application"),
+    "find_files": (FindArgs, find_files, "Search file names in Documents and Downloads"),
+    "create_folder": (FolderArgs, create_folder, "Create a folder in Documents or Downloads"),
+    "run_script": (ScriptArgs, run_script, "Run a script the user placed in the approved folder"),
     "open_app": (AppArgs, open_app, "Open an approved application"),
     "open_website": (UrlArgs, open_website, "Open a website in the default browser"),
     "set_volume": (VolumeArgs, set_volume, "Set the master volume"),

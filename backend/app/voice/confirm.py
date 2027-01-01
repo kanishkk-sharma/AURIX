@@ -23,4 +23,5 @@ async def confirm(client, session_id: str, s) -> None:
         print(f"Could not confirm: {exc}")
         return
     print(f"DRAEVIK: {result}")
-    await audio.speak(result.split(" to ")[0] if "Screenshot" in result else result, s)
+    # Only the summary line is spoken, so paths are not sent to the speech service.
+    await audio.speak(result.splitlines()[0], s)
