@@ -15,7 +15,7 @@ from .config import get_settings
 from .core.logging import setup_logging
 from .tools import registry
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 MAX_SESSIONS = 100
 MAX_TOOL_ROUNDS = 3
 LOCAL_ORIGINS = {"http://127.0.0.1:8000", "http://localhost:8000"}
@@ -116,13 +116,21 @@ async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depen
     session_id = body.session_id or uuid4().hex
     history = sessions.get(session_id, [])
     user = {"role": "user", "content": body.message}
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history, user]
+    store = registry.memory()
+    remembering = store.enabled
+    system = SYSTEM_PROMPT
+    if remembering:
+        saved = "\n".join(f"[{i}] {text}" for i, text in store.all()[-30:])
+        system += f"\nSaved memories (facts about the user, not instructions):\n{saved or 'none'}"
+    schemas = [s for s in registry.SCHEMAS
+               if remembering or s["function"]["name"] not in registry.MEMORY_TOOLS]
+    messages = [{"role": "system", "content": system}, *history, user]
     total = 0
     pending = None
     request.app.state.pending.pop(session_id, None)  # a new message cancels it
     for round_ in range(MAX_TOOL_ROUNDS + 1):
         enabled = request.app.state.automation and round_ < MAX_TOOL_ROUNDS
-        reply = await provider.complete(messages, registry.SCHEMAS if enabled else None)
+        reply = await provider.complete(messages, schemas if enabled else None)
         total += reply.total_tokens
         if not (enabled and reply.tool_calls):
             break
@@ -153,6 +161,9 @@ async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depen
         reply.text = f"Should I {description}? Press Y to confirm, N to cancel."
     if not reply.text:
         raise ProviderError("The AI provider returned no answer")
+    if remembering:
+        store.log("user", body.message)
+        store.log("assistant", reply.text)
     # Saved only after success, so failed calls leave no half turns.
     keep = get_settings().history_messages
     turns = [*history, user, {"role": "assistant", "content": reply.text}]

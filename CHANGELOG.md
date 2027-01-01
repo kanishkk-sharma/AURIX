@@ -19,3 +19,6 @@
 
 ## 0.5.0 - 2027-01-01
 - Approved Windows actions with keyboard confirmation, logging and emergency stop
+
+## 0.6.0 - 2027-01-01
+- Local memory with confirmation, history search and management commands

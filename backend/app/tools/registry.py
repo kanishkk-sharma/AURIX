@@ -13,6 +13,8 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..memory.store import MemoryStore
+
 log = logging.getLogger(__name__)
 DATA = Path(__file__).resolve().parents[3] / "data"
 APPS = {"notepad": "notepad", "calculator": "calc", "paint": "mspaint",
@@ -150,7 +152,48 @@ def run_script(a: ScriptArgs) -> str:
     return f"Script finished with exit code {done.returncode}\n{done.stdout[-1000:]}"
 
 
+MEMORY_TOOLS = {"remember", "update_memory", "forget", "search_history"}
+
+
+def memory() -> MemoryStore:
+    return MemoryStore(DATA / "draevik.db")
+
+
+class TextArgs(Args):
+    text: str = Field(min_length=2, max_length=300)
+
+
+class UpdateArgs(TextArgs):
+    id: int
+
+
+class IdArgs(Args):
+    id: int
+
+
+def remember(a: TextArgs) -> str:
+    memory().add(a.text)
+    return "Saved to memory"
+
+
+def update_memory(a: UpdateArgs) -> str:
+    return "Memory updated" if memory().update(a.id, a.text) else "Failed: no such memory"
+
+
+def forget(a: IdArgs) -> str:
+    return "Memory deleted" if memory().delete(a.id) else "Failed: no such memory"
+
+
+def search_history(a: TextArgs) -> str:
+    rows = memory().search_history(a.text)
+    return "\n".join(f"{t} {role}: {c[:200]}" for t, role, c in rows) or "Nothing found"
+
+
 TOOLS = {
+    "remember": (TextArgs, remember, "Save a fact or preference the user asked you to remember"),
+    "update_memory": (UpdateArgs, update_memory, "Change a saved memory by id"),
+    "forget": (IdArgs, forget, "Delete a saved memory by id"),
+    "search_history": (TextArgs, search_history, "Find a word or phrase in past conversations"),
     "close_app": (CloseArgs, close_app, "Close an approved application"),
     "find_files": (FindArgs, find_files, "Search file names in Documents and Downloads"),
     "create_folder": (FolderArgs, create_folder, "Create a folder in Documents or Downloads"),
@@ -175,22 +218,27 @@ def execute(name: str, raw_args: str) -> str:
     else:
         model, func, _ = TOOLS[name]
         try:
+            if name in MEMORY_TOOLS and not memory().enabled:
+                raise ValueError("Memory is switched off")
             result = func(model(**json.loads(raw_args or "{}")))
         except (ValidationError, ValueError, TypeError) as exc:
             result = f"Failed: invalid request ({exc})"
         except Exception:
             log.exception("Tool %s failed", name)
             result = f"Failed: {name} could not run on this computer"
-    log.info("action %s %s -> %s", name, raw_args, result)
+    hidden = name in MEMORY_TOOLS  # deleted memories must not survive in logs
+    logged_args = "(hidden)" if hidden else raw_args
+    logged = "(hidden)" if hidden and not result.startswith("Failed") else result
+    log.info("action %s %s -> %s", name, logged_args, logged)
     DATA.mkdir(exist_ok=True)
     with open(DATA / "actions.log", "a", encoding="utf-8") as f:
-        f.write(f"{datetime.now().isoformat(timespec='seconds')} {name} {raw_args!r} {result!r}\n")
+        f.write(f"{datetime.now().isoformat(timespec='seconds')} {name} {logged_args!r} {logged!r}\n")
     return result
 
 
 def needs_confirmation(name: str, raw_args: str) -> bool:
     """True for a valid request that would change something."""
-    if name not in TOOLS or name == "system_status":
+    if name not in TOOLS or name in ("system_status", "search_history"):
         return False
     try:
         TOOLS[name][0](**json.loads(raw_args or "{}"))
@@ -200,5 +248,8 @@ def needs_confirmation(name: str, raw_args: str) -> bool:
 
 
 def describe(name: str, raw_args: str) -> str:
+    if name == "forget":
+        i = json.loads(raw_args)["id"]
+        return f"forget memory {i}: {memory().get(i)}"
     values = " ".join(str(v) for v in json.loads(raw_args or "{}").values())
     return f"{name.replace('_', ' ')} {values}".strip()
