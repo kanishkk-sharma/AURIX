@@ -1,14 +1,19 @@
-import unittest
-from app.voice.wake import WakeDetector
+import pytest
 
-class Fake:
-    def __init__(self, scores): self.scores = iter(scores)
-    def predict(self, frame): return {"x": next(self.scores)}
-    def reset(self): pass
+from app.voice.wake_logic import match_wake
 
-class WakeTests(unittest.TestCase):
-    def test_needs_consecutive_hits(self):
-        d = WakeDetector(Fake([0.9, 0.1, 0.9, 0.9]))
-        self.assertEqual([d.feed(None) for _ in range(4)], [False, False, False, True])
-        d.reset()
-        self.assertEqual(d.hits, 0)
+
+@pytest.mark.parametrize(
+    "text", ["Hey DRAEVIK.", "Dravik", "Hi, Trevick!", "हे द्रेविक", "I am home."]
+)
+def test_wakes(text):
+    assert match_wake(text) == ""
+
+
+def test_keeps_request():
+    assert match_wake("Hey DRAEVIK, tell me a joke.") == "tell me a joke"
+
+
+@pytest.mark.parametrize("text", ["I drive to work", "hey there", "he said hey draevik", ""])
+def test_ignores(text):
+    assert match_wake(text) is None
