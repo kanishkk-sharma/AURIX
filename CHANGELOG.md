@@ -12,3 +12,7 @@
 - Provider abstraction with retries and token logging
 - Personality, config, logging, tests, empty Rust workspace
 - UTF-8 charset fix for JSON responses
+
+## 0.4.0 - 2027-01-01
+- Wake phrases via local Whisper, states, microphone mute
+- Pending: custom openWakeWord 'Hey DRAEVIK' model (openWakeWord path untested)
