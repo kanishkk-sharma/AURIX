@@ -1,0 +1,8 @@
+numpy
+sounddevice
+faster-whisper
+edge-tts
+miniaudio
+openwakeword
+onnxruntime
+pillow
