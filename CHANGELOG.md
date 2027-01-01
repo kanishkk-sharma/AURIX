@@ -1,6 +1,11 @@
 # Changelog
 
+## 0.2.0 - 2027-01-01
+- system_engine crate (CPU, RAM) and PyO3 bridge draevik_native
+- Typed wrapper, Rust and Python tests, benchmark
+
 ## 0.1.0 - 2027-01-01
 - FastAPI backend, /health, /chat with session context
 - Provider abstraction with retries and token logging
 - Personality, config, logging, tests, empty Rust workspace
+- UTF-8 charset fix for JSON responses

@@ -26,7 +26,8 @@ async def lifespan(app: FastAPI):
         app.state.sessions = OrderedDict()
         yield
 
-        class UTF8JSONResponse(JSONResponse):
+
+class UTF8JSONResponse(JSONResponse):
     media_type = "application/json; charset=utf-8"
 
 

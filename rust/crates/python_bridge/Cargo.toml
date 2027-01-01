@@ -1,0 +1,12 @@
+[package]
+name = "python_bridge"
+version = "0.2.0"
+edition = "2021"
+
+[lib]
+name = "draevik_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = "0.30"
+system_engine = { path = "../system_engine" }
