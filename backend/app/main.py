@@ -26,8 +26,12 @@ async def lifespan(app: FastAPI):
         app.state.sessions = OrderedDict()
         yield
 
+        class UTF8JSONResponse(JSONResponse):
+    media_type = "application/json; charset=utf-8"
 
-app = FastAPI(title="DRAEVIK", version=VERSION, lifespan=lifespan)
+
+app = FastAPI(title="DRAEVIK", version=VERSION, lifespan=lifespan,
+              default_response_class=UTF8JSONResponse)
 # Local only: rejects foreign Host headers (DNS rebinding).
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
