@@ -11,6 +11,7 @@ from faster_whisper import WhisperModel
 
 from . import audio
 from .config import VoiceSettings
+from .confirm import confirm
 from .logic import Endpointer, is_exit
 from .wake_logic import match_wake
 
@@ -112,6 +113,8 @@ async def converse(s, client, transcribe, threshold, sound, session):
             await audio.speak(data["reply"], s)
         except Exception as exc:
             print(f"Could not speak the reply: {exc}")
+        if data.get("pending"):
+            await confirm(client, session, s)
 
 
 def muted() -> bool:

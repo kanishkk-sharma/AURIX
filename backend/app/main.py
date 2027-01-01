@@ -1,3 +1,4 @@
+import asyncio
 from collections import OrderedDict
 from contextlib import asynccontextmanager
 from uuid import uuid4
@@ -12,9 +13,12 @@ from .ai.personality import SYSTEM_PROMPT
 from .ai.provider import AIProvider, OpenAICompatibleProvider, ProviderError
 from .config import get_settings
 from .core.logging import setup_logging
+from .tools import registry
 
-VERSION = "0.1.0"
+VERSION = "0.5.0"
 MAX_SESSIONS = 100
+MAX_TOOL_ROUNDS = 3
+LOCAL_ORIGINS = {"http://127.0.0.1:8000", "http://localhost:8000"}
 
 
 @asynccontextmanager
@@ -24,6 +28,8 @@ async def lifespan(app: FastAPI):
     async with httpx.AsyncClient() as client:
         app.state.provider = OpenAICompatibleProvider(settings, client)
         app.state.sessions = OrderedDict()
+        app.state.pending = {}
+        app.state.automation = settings.automation_enabled
         yield
 
 
@@ -37,6 +43,22 @@ app = FastAPI(title="DRAEVIK", version=VERSION, lifespan=lifespan,
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
 
+@app.middleware("http")
+async def block_web_pages(request: Request, call_next):
+    # Other websites open in a browser must not be able to drive the assistant.
+    origin = request.headers.get("origin")
+    if origin and origin not in LOCAL_ORIGINS:
+        return JSONResponse({"detail": "Forbidden origin"}, status_code=403)
+    return await call_next(request)
+
+
+@app.post("/automation/stop")
+async def stop_automation(request: Request):
+    """Emergency stop. Restart the server to enable actions again."""
+    request.app.state.automation = False
+    return {"automation": False}
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=8000)
     session_id: str | None = Field(None, max_length=64)
@@ -47,6 +69,12 @@ class ChatResponse(BaseModel):
     session_id: str
     model: str
     total_tokens: int
+    pending: str | None = None
+
+
+class ConfirmRequest(BaseModel):
+    session_id: str = Field(max_length=64)
+    approve: bool
 
 
 def get_provider(request: Request) -> AIProvider:
@@ -65,15 +93,66 @@ async def health():
     return {"status": "ok", "version": VERSION, "ai_configured": configured}
 
 
+@app.post("/confirm")
+async def confirm(body: ConfirmRequest, request: Request):
+    action = request.app.state.pending.pop(body.session_id, None)  # single use
+    if action is None:
+        return JSONResponse({"detail": "Nothing to confirm"}, status_code=404)
+    if not body.approve:
+        result = "Cancelled by the user"
+    elif not request.app.state.automation:
+        result = "Failed: automation is stopped"
+    else:
+        result = await asyncio.to_thread(registry.execute, *action)
+    history = request.app.state.sessions.get(body.session_id)
+    if history is not None:
+        history.append({"role": "assistant", "content": f"Action result: {result}"})
+    return {"result": result}
+
+
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depends(get_provider)):
     sessions: OrderedDict = request.app.state.sessions
     session_id = body.session_id or uuid4().hex
     history = sessions.get(session_id, [])
     user = {"role": "user", "content": body.message}
-    reply = await provider.complete(
-        [{"role": "system", "content": SYSTEM_PROMPT}, *history, user]
-    )
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history, user]
+    total = 0
+    pending = None
+    request.app.state.pending.pop(session_id, None)  # a new message cancels it
+    for round_ in range(MAX_TOOL_ROUNDS + 1):
+        enabled = request.app.state.automation and round_ < MAX_TOOL_ROUNDS
+        reply = await provider.complete(messages, registry.SCHEMAS if enabled else None)
+        total += reply.total_tokens
+        if not (enabled and reply.tool_calls):
+            break
+        for call in reply.tool_calls:
+            fn = call.get("function", {})
+            name, args = fn.get("name", ""), fn.get("arguments", "{}")
+            if registry.needs_confirmation(name, args):
+                pending = (name, args)
+                break
+        if pending:
+            break
+        messages.append({"role": "assistant", "content": reply.text or None,
+                         "tool_calls": reply.tool_calls})
+        for call in reply.tool_calls:
+            fn = call.get("function", {})
+            if request.app.state.automation:
+                result = await asyncio.to_thread(
+                    registry.execute, fn.get("name", ""), fn.get("arguments", "{}"))
+            else:
+                result = "Failed: automation is stopped"
+            messages.append({"role": "tool", "tool_call_id": call.get("id", ""),
+                             "content": result})
+    description = None
+    if pending:
+        request.app.state.pending[session_id] = pending
+        description = registry.describe(*pending)
+        # Written by the app, not the model, so it states exactly what would run.
+        reply.text = f"Should I {description}? Press Y to confirm, N to cancel."
+    if not reply.text:
+        raise ProviderError("The AI provider returned no answer")
     # Saved only after success, so failed calls leave no half turns.
     keep = get_settings().history_messages
     turns = [*history, user, {"role": "assistant", "content": reply.text}]
@@ -82,5 +161,5 @@ async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depen
     if len(sessions) > MAX_SESSIONS:
         sessions.popitem(last=False)
     return ChatResponse(
-        reply=reply.text, session_id=session_id, model=reply.model, total_tokens=reply.total_tokens
+        reply=reply.text, session_id=session_id, model=reply.model, total_tokens=total, pending=description
     )

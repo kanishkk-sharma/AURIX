@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 import httpx
@@ -22,10 +22,11 @@ class Reply:
     text: str
     model: str
     total_tokens: int
+    tool_calls: list = field(default_factory=list)
 
 
 class AIProvider(Protocol):
-    async def complete(self, messages: list[Message]) -> Reply: ...
+    async def complete(self, messages: list, tools: list | None = None) -> Reply: ...
 
 
 class OpenAICompatibleProvider:
@@ -35,20 +36,26 @@ class OpenAICompatibleProvider:
         self.settings = settings
         self.client = client
 
-    async def complete(self, messages: list[Message]) -> Reply:
+    async def complete(self, messages: list, tools: list | None = None) -> Reply:
         s = self.settings
         key = s.openai_api_key.get_secret_value()
         if not key or not s.openai_model:
             raise ProviderError("Set OPENAI_API_KEY and OPENAI_MODEL in backend/.env", 503)
 
         url = f"{s.openai_base_url.rstrip('/')}/chat/completions"
+        payload = {"model": s.openai_model, "messages": messages}
+        if tools:
+            payload["tools"] = tools
+            # Some models reject function tools on this endpoint while reasoning.
+            if s.tool_reasoning_effort:
+                payload["reasoning_effort"] = s.tool_reasoning_effort
         for attempt in range(s.max_retries + 1):
             last = attempt == s.max_retries
             try:
                 r = await self.client.post(
                     url,
                     headers={"Authorization": f"Bearer {key}"},
-                    json={"model": s.openai_model, "messages": messages},
+                    json=payload,
                     timeout=s.request_timeout,
                 )
             except httpx.HTTPError as exc:
@@ -70,12 +77,14 @@ class OpenAICompatibleProvider:
     def _parse(self, r: httpx.Response) -> Reply:
         try:
             data = r.json()
-            text = data["choices"][0]["message"]["content"]
-            if not isinstance(text, str) or not text:
+            message = data["choices"][0]["message"]
+            calls = message.get("tool_calls") or []
+            text = message.get("content") or ""
+            if not isinstance(text, str) or not (text or calls):
                 raise ValueError("empty reply")
             model = data.get("model", self.settings.openai_model)
             tokens = (data.get("usage") or {}).get("total_tokens", 0)
         except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
             raise ProviderError("Unexpected response from the AI provider") from exc
         log.info("model=%s total_tokens=%s", model, tokens)
-        return Reply(text, model, tokens)
+        return Reply(text, model, tokens, calls)

@@ -13,7 +13,7 @@ class Fake:
     def __init__(self):
         self.seen = []
 
-    async def complete(self, messages):
+    async def complete(self, messages, tools=None):
         self.seen.append(messages)
         return Reply("hello", "fake", 3)
 

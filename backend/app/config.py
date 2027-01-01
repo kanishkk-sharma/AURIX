@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     max_retries: int = Field(2, ge=0, le=5)
     history_messages: int = Field(20, ge=0, le=100)
     log_level: str = "INFO"
+    automation_enabled: bool = True
+    tool_reasoning_effort: str = "none"
 
 
 @lru_cache

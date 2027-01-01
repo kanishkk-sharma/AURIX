@@ -6,6 +6,7 @@ import httpx
 
 from . import audio
 from .config import VoiceSettings
+from .confirm import confirm
 from .logic import is_exit
 
 
@@ -58,6 +59,8 @@ async def main() -> None:
                 await audio.speak(data["reply"], s)
             except Exception as exc:  # speech failure must not end the conversation
                 print(f"Could not speak the reply: {exc}")
+            if data.get("pending"):
+                await confirm(client, session, s)
 
 
 try:
