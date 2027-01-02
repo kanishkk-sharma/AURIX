@@ -25,3 +25,6 @@
 
 ## 0.7.0 - 2027-01-01
 - Web search with fallback, page reading, sources and untrusted-content safeguards
+
+## 0.8.0 - 2027-01-01
+- Confirmed multi-step plans with history and emergency stop

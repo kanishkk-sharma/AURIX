@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import subprocess
+import threading
 import time
 import webbrowser
 from datetime import datetime
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from ..memory.store import MemoryStore
 
@@ -204,6 +205,63 @@ TOOLS = {
     "take_screenshot": (NoArgs, take_screenshot, "Save a screenshot on this computer"),
     "system_status": (NoArgs, system_status, "Current CPU and RAM usage"),
 }
+STOP = threading.Event()  # emergency stop, also checked between plan steps
+PLANNABLE = ("open_app", "close_app", "open_website", "set_volume", "take_screenshot",
+             "system_status", "find_files", "create_folder", "run_script")
+
+
+class Step(Args):
+    tool: str
+    arguments: dict = Field(default_factory=dict)
+
+
+class PlanArgs(Args):
+    steps: list[Step] = Field(min_length=2, max_length=6)
+
+    @model_validator(mode="after")
+    def every_step_is_valid(self):
+        # One bad step rejects the whole plan before anything runs.
+        for step in self.steps:
+            if step.tool not in PLANNABLE:
+                raise ValueError(f"{step.tool} cannot be part of a plan")
+            TOOLS[step.tool][0](**step.arguments)
+        return self
+
+
+def run_plan(plan: PlanArgs) -> str:
+    lines, done = [], 0
+    for number, step in enumerate(plan.steps, 1):
+        if STOP.is_set():
+            lines.append("Stopped by the emergency stop")
+            break
+        result = execute(step.tool, json.dumps(step.arguments))
+        lines.append(f"{number}. {step.tool}: {result}")
+        if result.startswith("Failed"):
+            break
+        done += 1
+    summary = f"Plan finished: {done} of {len(plan.steps)} steps succeeded"
+    DATA.mkdir(exist_ok=True)
+    with open(DATA / "plans.jsonl", "a", encoding="utf-8") as f:
+        record = {"time": datetime.now().isoformat(timespec="seconds"),
+                  "summary": summary, "steps": lines}
+        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+    return "\n".join([summary, *lines])
+
+
+TOOLS["run_plan"] = (PlanArgs, run_plan,
+                     "Run 2 to 6 actions in order as one plan. Each step has a tool name and its arguments")
+
+
+def combine(calls: list[tuple[str, str]]) -> tuple[str, str]:
+    """Turns several requested actions into one plan so all are shown together."""
+    if len(calls) > 1:
+        plan = json.dumps({"steps": [{"tool": n, "arguments": json.loads(a or "{}")}
+                                     for n, a in calls]})
+        if needs_confirmation("run_plan", plan):
+            return "run_plan", plan
+    return calls[0]
+
+
 SCHEMAS = [
     {"type": "function", "function": {"name": n, "description": d,
                                       "parameters": m.model_json_schema()}}
@@ -248,6 +306,10 @@ def needs_confirmation(name: str, raw_args: str) -> bool:
 
 
 def describe(name: str, raw_args: str) -> str:
+    if name == "run_plan":
+        steps = json.loads(raw_args)["steps"]
+        lines = [describe(s["tool"], json.dumps(s.get("arguments", {}))) for s in steps]
+        return "run this plan:\n" + "\n".join(f"{i}. {x}" for i, x in enumerate(lines, 1))
     if name == "forget":
         i = json.loads(raw_args)["id"]
         return f"forget memory {i}: {memory().get(i)}"

@@ -17,7 +17,7 @@ from .core.logging import setup_logging
 from .research import web
 from .tools import registry
 
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 MAX_SESSIONS = 100
 MAX_TOOL_ROUNDS = 5
 LOCAL_ORIGINS = {"http://127.0.0.1:8000", "http://localhost:8000"}
@@ -32,6 +32,7 @@ async def lifespan(app: FastAPI):
         app.state.sessions = OrderedDict()
         app.state.pending = {}
         app.state.automation = settings.automation_enabled
+        registry.STOP.clear()
         yield
 
 
@@ -58,6 +59,7 @@ async def block_web_pages(request: Request, call_next):
 async def stop_automation(request: Request):
     """Emergency stop. Restart the server to enable actions again."""
     request.app.state.automation = False
+    registry.STOP.set()
     return {"automation": False}
 
 
@@ -140,13 +142,14 @@ async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depen
         total += reply.total_tokens
         if not (enabled and reply.tool_calls):
             break
+        wanted = []
         for call in reply.tool_calls:
             fn = call.get("function", {})
             name, args = fn.get("name", ""), fn.get("arguments", "{}")
             if not research.used and registry.needs_confirmation(name, args):
-                pending = (name, args)
-                break
-        if pending:
+                wanted.append((name, args))
+        if wanted:
+            pending = registry.combine(wanted)
             break
         messages.append({"role": "assistant", "content": reply.text or None,
                          "tool_calls": reply.tool_calls})
