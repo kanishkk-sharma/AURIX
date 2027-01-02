@@ -1,12 +1,14 @@
 import asyncio
 from collections import OrderedDict
 from datetime import date
+from pathlib import Path
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
 import httpx
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -17,7 +19,7 @@ from .core.logging import setup_logging
 from .research import web
 from .tools import registry
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 MAX_SESSIONS = 100
 MAX_TOOL_ROUNDS = 5
 LOCAL_ORIGINS = {"http://127.0.0.1:8000", "http://localhost:8000"}
@@ -89,6 +91,14 @@ def get_provider(request: Request) -> AIProvider:
 @app.exception_handler(ProviderError)
 async def provider_error(_: Request, exc: ProviderError):
     return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
+
+@app.get("/system")
+async def system(request: Request):
+    from .system import system_snapshot
+
+    snapshot = await asyncio.to_thread(system_snapshot)
+    return {**snapshot.model_dump(), "automation": request.app.state.automation}
 
 
 @app.get("/health")
@@ -188,3 +198,9 @@ async def chat(body: ChatRequest, request: Request, provider: AIProvider = Depen
         reply=reply.text, session_id=session_id, model=reply.model, total_tokens=total, pending=description,
         sources=research.sources
     )
+
+
+# The built dashboard, served from the same origin as the API.
+UI = Path(__file__).resolve().parents[2] / "desktop" / "dist"
+if UI.is_dir():
+    app.mount("/ui", StaticFiles(directory=UI, html=True), name="ui")
