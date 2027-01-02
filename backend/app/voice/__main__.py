@@ -55,6 +55,8 @@ async def main() -> None:
                 continue
             session = data["session_id"]
             print(f"DRAEVIK: {data['reply']}")
+            for url in data.get("sources", []):
+                print(f"  source: {url}")
             try:
                 await audio.speak(data["reply"], s)
             except Exception as exc:  # speech failure must not end the conversation

@@ -109,6 +109,8 @@ async def converse(s, client, transcribe, threshold, sound, session):
             return session
         session = data["session_id"]
         print(f"DRAEVIK: {data['reply']}")
+        for url in data.get("sources", []):
+            print(f"  source: {url}")
         try:
             await audio.speak(data["reply"], s)
         except Exception as exc:

@@ -22,3 +22,6 @@
 
 ## 0.6.0 - 2027-01-01
 - Local memory with confirmation, history search and management commands
+
+## 0.7.0 - 2027-01-01
+- Web search with fallback, page reading, sources and untrusted-content safeguards
