@@ -205,6 +205,10 @@ TOOLS = {
     "take_screenshot": (NoArgs, take_screenshot, "Save a screenshot on this computer"),
     "system_status": (NoArgs, system_status, "Current CPU and RAM usage"),
 }
+def disabled() -> set:
+    return set(memory().get_setting("disabled_tools").split(",")) - {""}
+
+
 STOP = threading.Event()  # emergency stop, also checked between plan steps
 PLANNABLE = ("open_app", "close_app", "open_website", "set_volume", "take_screenshot",
              "system_status", "find_files", "create_folder", "run_script")
@@ -222,7 +226,7 @@ class PlanArgs(Args):
     def every_step_is_valid(self):
         # One bad step rejects the whole plan before anything runs.
         for step in self.steps:
-            if step.tool not in PLANNABLE:
+            if step.tool not in PLANNABLE or step.tool in disabled():
                 raise ValueError(f"{step.tool} cannot be part of a plan")
             TOOLS[step.tool][0](**step.arguments)
         return self
@@ -276,6 +280,8 @@ def execute(name: str, raw_args: str) -> str:
     else:
         model, func, _ = TOOLS[name]
         try:
+            if name in disabled():
+                raise ValueError("This action is turned off in permissions")
             if name in MEMORY_TOOLS and not memory().enabled:
                 raise ValueError("Memory is switched off")
             result = func(model(**json.loads(raw_args or "{}")))
@@ -296,7 +302,7 @@ def execute(name: str, raw_args: str) -> str:
 
 def needs_confirmation(name: str, raw_args: str) -> bool:
     """True for a valid request that would change something."""
-    if name not in TOOLS or name in ("system_status", "search_history"):
+    if name not in TOOLS or name in ("system_status", "search_history") or name in disabled():
         return False
     try:
         TOOLS[name][0](**json.loads(raw_args or "{}"))

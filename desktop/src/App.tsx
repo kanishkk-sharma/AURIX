@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import Panel, { TABS } from "./Panels";
+import Voice from "./Voice";
 
 type Message = { who: "you" | "draevik" | "error"; text: string; sources?: string[] };
 type Status = { cpu_percent: number; total_bytes: number; used_bytes: number; automation: boolean };
@@ -18,6 +20,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
+  const [tab, setTab] = useState("Chat");
   const session = useRef<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
 
@@ -85,6 +88,12 @@ export default function App() {
         {status && !status.automation && <small>Restart the server to re-enable actions.</small>}
       </aside>
       <section>
+        <nav>
+          {["Chat", ...TABS].map((t) => (
+            <button key={t} aria-pressed={tab === t} onClick={() => setTab(t)}>{t}</button>
+          ))}
+        </nav>
+        {tab !== "Chat" ? <Panel key={tab} tab={tab} /> : <>
         <div className="chat" aria-live="polite">
           {messages.length === 0 && <p className="hint">Ask me something.</p>}
           {messages.map((m, i) => (
@@ -107,10 +116,11 @@ export default function App() {
           <input value={text} maxLength={8000} placeholder="Message DRAEVIK" aria-label="Message"
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && send()} />
+          <Voice onText={setText} onError={(e) => add({ who: "error", text: e })} />
           <button onClick={send} disabled={busy}>Send</button>
         </div>
+        </>}
       </section>
     </main>
   );
 }
-

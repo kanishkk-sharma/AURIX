@@ -32,3 +32,8 @@ section { display: flex; flex-direction: column; gap: 12px; }
 .input input { flex: 1; min-width: 0; }
 .hint { opacity: .6; }
 @media (max-width: 700px) { main { grid-template-columns: 1fr; height: auto; } section { height: 80vh; } }
+nav { display: flex; gap: 8px; flex-wrap: wrap; }
+nav button[aria-pressed="true"] { border-color: var(--c); color: var(--c); }
+.row { display: flex; gap: 10px; align-items: center; padding: 8px; border-bottom: 1px solid #1d3350; }
+.row span { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; }
+code { font-size: .8rem; overflow-wrap: anywhere; }

@@ -67,5 +67,15 @@ class MemoryStore:
             "SELECT created, role, content FROM messages WHERE instr(lower(content), lower(?)) > 0"
             " ORDER BY id DESC LIMIT ?", (text, limit))[0]
 
+    def recent(self, limit: int = 100) -> list:
+        return self._run("SELECT created, role, content FROM messages ORDER BY id DESC LIMIT ?", (limit,))[0]
+
+    def get_setting(self, key: str) -> str:
+        rows = self._run("SELECT value FROM settings WHERE key=?", (key,))[0]
+        return rows[0][0] if rows else ""
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._run("INSERT OR REPLACE INTO settings VALUES(?, ?)", (key, value))
+
     def clear_history(self) -> None:
         self._run("DELETE FROM messages")

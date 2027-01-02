@@ -28,3 +28,6 @@
 
 ## 0.8.0 - 2027-01-01
 - Confirmed multi-step plans with history and emergency stop
+
+## 0.9.0 - 2027-01-01
+- Desktop dashboard with history, memory, activity, permissions and voice input

@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .ai.personality import SYSTEM_PROMPT
+from .api import panels
 from .ai.provider import AIProvider, OpenAICompatibleProvider, ProviderError
 from .config import get_settings
 from .core.logging import setup_logging
@@ -91,6 +92,9 @@ def get_provider(request: Request) -> AIProvider:
 @app.exception_handler(ProviderError)
 async def provider_error(_: Request, exc: ProviderError):
     return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
+
+app.include_router(panels.router)
 
 
 @app.get("/system")
